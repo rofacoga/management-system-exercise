@@ -1,6 +1,6 @@
 # Challenge - Backend Developer AI
 
-El presente archivo tiene como finalidad explicar cómo resolver el problema planteado:
+El presente archivo tiene como finalidad explicar cómo se abordó el problema planteado para la solución más optima:
 
 ## Optimization of a Distributed Inventory Management System
 
