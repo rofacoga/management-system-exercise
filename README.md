@@ -77,7 +77,200 @@ La adopción de este patrón facilitaría la integración de nuevos módulos, la
 
 ### - API Designed for key inventory operations
 
+For this problem we have the next comprehension, this application have 3 projects whos complements the system:
 
+#### Diseño Técnico de la API
+
+La aplicación está construida siguiendo principios de arquitectura hexagonal y Domain-Driven Design (DDD), lo que permite una separación clara entre la lógica de negocio, la infraestructura y la exposición de servicios.
+
+Donde se trabajo por modulos con arquitectura de cebolla (por 3 capaz) las cuales , y un modulo compartido entre ellos para 
+
+#### Componentes Claves
+
+``` mermaid
+---
+title: Ecosystem DDD
+---
+graph LR;
+    A("Domain");
+    B("Application");
+    C("Adapters");
+
+    A-->B;
+    A-->C;
+    B-->C;
+```
+
+* **Use Cases (application)**: Contienen la lógica de negocio central, como obtener inventario o sincronizar cantidades.
+* **Modelos de Dominio (domain)**: Representan las entidades y contratos del negocio, desacoplados de la infraestructura.
+* **Adaptadores (infrastructure)**: Implementan controladores REST y repositorios específicos para H2.
+* **Configuración y manejo de errores (shared)**: Centraliza excepciones y control de errores global.
+
+#### Concurrencia
+
+* Se implementa bloqueo optimista mediante el campo version en la entidad inventory, para evitar sobrescritura en escenarios concurrentes.
+
+#### Exposición de servicios
+
+* API REST con endpoints para productos e inventario.
+* Context path configurado como /api/management-system.
+
+##### Curls para ejecutar en Postman o directamente del cmd
+
+* Listado de Productos disponibles
+
+```
+curl -X GET http://localhost:8080/api/management-system/v1/products \
+     -H "Accept: application/json"
+```
+
+* Listado de Inventario de Productos
+
+```
+curl -X GET http://localhost:8080/api/management-system/v1/inventory \
+     -H "Accept: application/json"
+```
+
+```
+curl -X PATCH http://localhost:8080/api/management-system/v1/inventory/P001/1 \
+     -H "Content-Type: application/json" \
+     -d '{"quantity": 2}'
+```
+
+Este comando actualiza el inventario del producto con código P001 y versión 1, estableciendo la cantidad a reducir en 2.
+
+#### Persistencia
+
+* Base de datos H2 embebida.
+* Scripts SQL para creación (create_tables.sql) y carga de datos (data.sql).
+* Repositorios implementados con Spring Data JPA.
+
+##### Modelo Relacional
+
+Como base del almacenamiento de los datos se tiene el siguiente esquema
+
+``` mermaid
+---
+title: Diagrama Entidad Relacion (Generado con ayuda de Copilot)
+---
+erDiagram
+    PRODUCT {
+        BIGINT id PK "Auto-generated ID"
+        VARCHAR code "Unique product code"
+        VARCHAR name "Product name"
+        TEXT description "Product description"
+        BIGINT price "Price in COP"
+        TINYINT status "1 = active, 0 = inactive"
+        TIMESTAMP createDate "Creation timestamp"
+        TIMESTAMP deleteDate "Soft delete timestamp"
+    }
+
+    INVENTORY {
+        BIGINT id PK "Auto-generated ID"
+        INT version "Version control"
+        BIGINT product_id FK "References PRODUCT.id"
+        INT quantity "Available stock"
+        INT discount "Discount applied"
+        VARCHAR location "Storage location"
+        TINYINT status "1 = active, 0 = inactive"
+        TIMESTAMP createDate "Creation timestamp"
+        TIMESTAMP deleteDate "Soft delete timestamp"
+    }
+
+    PRODUCT ||--o{ INVENTORY : contains
+```
+
+### Diagrama de Arquitectura Técnica (Hexagonal + DDD)
+
+``` mermaid
+---
+title: Diagrama de implementación técnica (Generado con ayuda de Copilot)
+---
+flowchart TD
+    subgraph Domain
+        ProductModel[Product]
+        InventoryModel[Inventory]
+        ProductRepoPort[ProductRepository]
+        InventoryRepoPort[InventoryRepository]
+    end
+
+    subgraph Application
+        CreateProductUseCase
+        GetProductUseCase
+        DeleteProductUseCase
+        UpdateProductUseCase
+        GetInventoryUseCase
+        SyncInventoryUseCase
+    end
+
+    subgraph Infrastructure
+        ProductController
+        InventoryController
+        ProductH2[ProductH2 Repository]
+        InventoryH2[InventoryH2 Repository]
+        ProductEntity
+        InventoryEntity
+        SynchronizeInventoryRequest
+    end
+
+    subgraph Shared
+        ControlAdvice
+        Exceptions[Custom Exceptions]
+    end
+
+    ProductController --> CreateProductUseCase
+    ProductController --> GetProductUseCase
+    ProductController --> DeleteProductUseCase
+    ProductController --> UpdateProductUseCase
+
+    InventoryController --> GetInventoryUseCase
+    InventoryController --> SyncInventoryUseCase
+    SyncInventoryUseCase --> SynchronizeInventoryRequest
+
+    CreateProductUseCase --> ProductRepoPort
+    GetProductUseCase --> ProductRepoPort
+    DeleteProductUseCase --> ProductRepoPort
+    UpdateProductUseCase --> ProductRepoPort
+
+    GetInventoryUseCase --> InventoryRepoPort
+    SyncInventoryUseCase --> InventoryRepoPort
+
+    ProductRepoPort --> ProductH2
+    InventoryRepoPort --> InventoryH2
+
+    ProductH2 --> ProductEntity
+    InventoryH2 --> InventoryEntity
+
+    ControlAdvice --> ProductController
+    ControlAdvice --> InventoryController
+    Exceptions --> ControlAdvice
+```
+
+#### Flujo general
+
+1. El cliente realiza una petición HTTP a través de un controlador.
+2. El controlador delega la operación al caso de uso correspondiente.
+3. El caso de uso interactúa con el repositorio definido en el dominio.
+4. La infraestructura implementa ese repositorio y accede a la base de datos.
+5. Si ocurre un error, se maneja mediante ControlAdvice y excepciones personalizadas.
+
+### Como parte futura
+
+Para futuras integraciones se podrian tener en cuenta la infraestructura:
+
+``` mermaid
+architecture-beta
+    group api(logos:aws-lambda)[API]
+
+    service db(logos:aws-aurora)[Database] in api
+    service disk1(logos:aws-glacier)[Storage] in api
+    service disk2(logos:aws-s3)[Storage] in api
+    service server(logos:aws-ec2)[Server] in api
+
+    db:L -- R:server
+    disk1:T -- B:server
+    disk2:T -- B:db
+```
 
 ## 📌 Posdata
 
